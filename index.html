@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ЖУК // PS1 RUNNER</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #000;
+    touch-action: none; overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    font-family: "Courier New", Courier, monospace;
+    color: #c33;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #game {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #000;
+  }
+  #game canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  #crt {
+    position: fixed; inset: 0; z-index: 5; pointer-events: none;
+    background:
+      repeating-linear-gradient(0deg,
+        rgba(0,0,0,.18) 0px, rgba(0,0,0,.18) 1px,
+        rgba(0,0,0,0) 1px, rgba(0,0,0,0) 3px),
+      radial-gradient(ellipse at 50% 50%,
+        rgba(0,0,0,0) 44%, rgba(0,0,0,.66) 100%),
+      linear-gradient(rgba(120,0,0,.07), rgba(40,0,0,.10));
+    animation: flicker .13s steps(2) infinite;
+  }
+  @keyframes flicker { 0% { opacity: .97; } 100% { opacity: 1; } }
+  #hud {
+    position: fixed; inset: 0; z-index: 6; pointer-events: none;
+    padding: 20px 26px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  #score {
+    align-self: flex-start;
+    font-size: clamp(18px, 3vw, 30px);
+    font-weight: bold; letter-spacing: 3px;
+    color: #d23;
+    text-shadow: 0 0 10px #a00, 0 0 3px #f00;
+  }
+  #hint {
+    align-self: center; margin-bottom: 10px;
+    font-size: clamp(9px, 1.2vw, 13px);
+    letter-spacing: 2px; color: #a44; opacity: .9;
+    text-shadow: 0 0 6px #500;
+    animation: fadeOut 1.4s ease 7s forwards;
+  }
+  @keyframes fadeOut { to { opacity: 0; } }
+  #controls {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 9;
+    display: none; align-items: flex-end; justify-content: space-between;
+    padding: 16px clamp(14px, 4vw, 44px);
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    pointer-events: none;
+  }
+  #controls .btn {
+    pointer-events: auto;
+    width: clamp(64px, 17vw, 96px);
+    height: clamp(64px, 17vw, 96px);
+    border: 2px solid rgba(210,45,35,.55);
+    border-radius: 16px;
+    background: rgba(70,12,14,.38);
+    color: #e44;
+    font-family: inherit;
+    font-size: clamp(22px, 6vw, 32px);
+    font-weight: bold;
+    display: flex; align-items: center; justify-content: center;
+    text-shadow: 0 0 10px #a00;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #controls .btn.active { background: rgba(180,25,25,.55); border-color: rgba(255,90,70,.8); }
+  #controls #btnJump { width: clamp(76px, 21vw, 116px); }
+  @media (pointer: coarse), (max-width: 820px) {
+    #controls { display: flex; }
+    #hint { display: none; }
+    #hud { padding: 14px 18px; }
+  }
+  #flash {
+    position: fixed; inset: 0; z-index: 7;
+    background: #c00; opacity: 0; pointer-events: none;
+  }
+  #overlay {
+    position: fixed; inset: 0; z-index: 8;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(8,0,0,.78);
+  }
+  #overlay.hidden { display: none; }
+  .ov-inner { text-align: center; text-shadow: 0 0 18px #900, 0 0 5px #f00; }
+  .ov-title {
+    font-size: clamp(30px, 7vw, 64px); letter-spacing: 12px;
+    color: #e11; font-weight: bold;
+    animation: pulse 2s infinite;
+  }
+  .ov-score {
+    margin-top: 18px; font-size: clamp(14px, 2.2vw, 22px);
+    letter-spacing: 3px; color: #caa;
+  }
+  .ov-hint {
+    margin-top: 28px; font-size: clamp(10px, 1.4vw, 14px);
+    letter-spacing: 3px; color: #955;
+    animation: blink 1.4s steps(2) infinite;
+  }
+  @keyframes pulse { 50% { opacity: .5; } }
+  @keyframes blink { 50% { opacity: .25; } }
+</style>
+</head>
+<body>
+
+<div id="game"></div>
+<div id="crt"></div>
+<div id="hud">
+  <div id="score">0 М</div>
+  <div id="hint">A / D — ПОЛОСА &nbsp;·&nbsp; ПРОБЕЛ — ПРЫЖОК</div>
+</div>
+<div id="controls">
+  <div class="btn" id="btnLeft">&#9664;</div>
+  <div class="btn" id="btnJump">&#9650;</div>
+  <div class="btn" id="btnRight">&#9654;</div>
+</div>
+<div id="flash"></div>
+<div id="overlay" class="hidden">
+  <div class="ov-inner">
+    <div class="ov-title">ПОЙМАН</div>
+    <div class="ov-score">ДИСТАНЦИЯ: <span id="finalScore">0</span> М</div>
+    <div class="ov-hint">ПРОБЕЛ / КЛИК — ЗАНОВО</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- настройки ----------
+const LOW_W = 320;
+const LOW_H = 240;
+const LANE_W = 2.3;
+const GRAVITY = 30;
+const JUMP_V = 9.6;
+const MAX_SPEED = 26;
+
+const host = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(1);
+renderer.setSize(LOW_W, LOW_H, false);
+host.appendChild(renderer.domElement);
+
+function fit() {
+  const s = Math.min(window.innerWidth / LOW_W, window.innerHeight / LOW_H);
+  const cv = renderer.domElement;
+  cv.style.width = (LOW_W * s) + 'px';
+  cv.style.height = (LOW_H * s) + 'px';
+}
+window.addEventListener('resize', fit);
+fit();
+
+// ---------- сцена ----------
+const BG = 0x1a121b;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(BG);
+scene.fog = new THREE.Fog(BG, 18, 82);
+
+const camera = new THREE.PerspectiveCamera(62, LOW_W / LOW_H, 0.1, 150);
+camera.position.set(0, 3, 6.2);
+camera.lookAt(0, 1, -9);
+
+// PS1: дрожание вершин (снап в экранную сетку)
+function ps1(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      [
+        '#include <project_vertex>',
+        'if (gl_Position.w > 0.0) {',
+        '  gl_Position.xyz /= gl_Position.w;',
+        '  gl_Position.xy = floor(gl_Position.xy * 140.0 + 0.5) / 140.0;',
+        '  gl_Position.xyz *= gl_Position.w;',
+        '}'
+      ].join('\n')
+    );
+  };
+  return mat;
+}
+
+// ---------- свет ----------
+scene.add(new THREE.HemisphereLight(0x8a5a6e, 0x241a1c, 3.6));
+const key = new THREE.DirectionalLight(0xffa080, 3.0);
+key.position.set(-4, 9, 5);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x7a447e, 2.2);
+rim.position.set(5, 4, -12);
+scene.add(rim);
+const fill = new THREE.DirectionalLight(0xaa6677, 1.6);
+fill.position.set(0, 5, 10);
+scene.add(fill);
+
+// кровавая луна
+const moon = new THREE.Mesh(
+  new THREE.SphereGeometry(9, 10, 7),
+  new THREE.MeshBasicMaterial({ color: 0x7a1512, fog: false })
+);
+moon.position.set(-14, 22, -120);
+scene.add(moon);
+
+// ---------- земля ----------
+function makeGroundTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#463430';
+  g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 1400; i++) {
+    const x = (Math.random() * 64) | 0;
+    const y = (Math.random() * 64) | 0;
+    const r = Math.random();
+    g.fillStyle = r < 0.7
+      ? 'rgba(78,54,46,0.9)'
+      : r < 0.95
+        ? 'rgba(150,96,72,0.55)'
+        : 'rgba(185,110,86,0.6)';
+    g.fillRect(x, y, 1, 1);
+  }
+  g.fillStyle = 'rgba(0,0,0,0.45)';
+  g.fillRect(0, 0, 64, 1);
+  g.fillRect(0, 31, 64, 1);
+  g.fillStyle = 'rgba(160,90,70,0.22)';
+  for (let i = 0; i < 4; i++) {
+    g.fillRect(0, (Math.random() * 64) | 0, 64, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.repeat.set(16, 55);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const groundTex = makeGroundTexture();
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(60, 220),
+  new THREE.MeshLambertMaterial({ map: groundTex, color: 0xffffff })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(0, 0, -60);
+scene.add(ground);
+
+// ---------- деревья по краям ----------
+const treeMat = ps1(new THREE.MeshPhongMaterial({
+  color: 0x2c1a1f, flatShading: true, shininess: 4
+}));
+const trunkGeo = new THREE.CylinderGeometry(0.14, 0.26, 4.0, 5);
+trunkGeo.translate(0, 2.0, 0);
+const branchGeo = new THREE.CylinderGeometry(0.045, 0.1, 1.7, 4);
+branchGeo.translate(0, 0.85, 0);
+
+function makeTree() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(trunkGeo, treeMat));
+  const n = 2 + ((Math.random() * 2) | 0);
+  for (let i = 0; i < n; i++) {
+    const b = new THREE.Mesh(branchGeo, treeMat);
+    b.position.set((Math.random() - 0.5) * 0.3, 2.4 + Math.random() * 1.2, 0);
+    b.rotation.z = (Math.random() - 0.5) * 2.2;
+    b.rotation.y = Math.random() * Math.PI * 2;
+    g.add(b);
+  }
+  g.rotation.y = Math.random() * Math.PI * 2;
+  const s = 0.8 + Math.random() * 0.9;
+  g.scale.set(s, s * (0.8 + Math.random() * 0.6), s);
+  return g;
+}
+
+const props = [];
+for (let i = 0; i < 18; i++) {
+  const t = makeTree();
+  const side = Math.random() < 0.5 ? -1 : 1;
+  t.position.set(side * (4.5 + Math.random() * 7), 0, -8 - i * 5 + Math.random() * 3);
+  scene.add(t);
+  props.push(t);
+}
+
+function spawnProp() {
+  const t = makeTree();
+  const side = Math.random() < 0.5 ? -1 : 1;
+  t.position.set(side * (4.5 + Math.random() * 7), 0, -100 + Math.random() * 10);
+  scene.add(t);
+  props.push(t);
+}
+
+// ---------- ловушки ----------
+const stoneMat = ps1(new THREE.MeshPhongMaterial({
+  color: 0x4e4448, flatShading: true, shininess: 8
+}));
+const spikeMat = ps1(new THREE.MeshPhongMaterial({
+  color: 0xbcbcc6, flatShading: true, shininess: 90, specular: 0xffdddd
+}));
+const metalDark = ps1(new THREE.MeshPhongMaterial({
+  color: 0x352a2e, flatShading: true, shininess: 40, specular: 0xaa6666
+}));
+const glowRed = new THREE.MeshBasicMaterial({ color: 0xff2211 });
+
+const spikeGeo = new THREE.ConeGeometry(0.16, 1.05, 4);
+const plateGeo = new THREE.BoxGeometry(1.9, 0.12, 1.0);
+const wallGeo = new THREE.BoxGeometry(1.75, 2.6, 0.7);
+const wallEyeGeo = new THREE.BoxGeometry(0.34, 0.14, 0.04);
+
+function makeSpikes() {
+  const g = new THREE.Group();
+  const plate = new THREE.Mesh(plateGeo, metalDark);
+  plate.position.y = 0.06;
+  g.add(plate);
+  for (let ix = -1; ix <= 1; ix++) {
+    for (let iz = -1; iz <= 1; iz += 2) {
+      const s = new THREE.Mesh(spikeGeo, spikeMat);
+      s.position.set(ix * 0.55, 0.58, iz * 0.22);
+      s.rotation.y = Math.random() * Math.PI;
+      g.add(s);
+    }
+  }
+  g.userData.type = 'spikes';
+  return g;
+}
+
+function makeWall() {
+  const g = new THREE.Group();
+  const w = new THREE.Mesh(wallGeo, stoneMat);
+  w.position.y = 1.3;
+  g.add(w);
+  const e1 = new THREE.Mesh(wallEyeGeo, glowRed);
+  e1.position.set(-0.34, 1.72, 0.37);
+  const e2 = new THREE.Mesh(wallEyeGeo, glowRed);
+  e2.position.set(0.34, 1.72, 0.37);
+  g.add(e1, e2);
+  g.userData.type = 'wall';
+  return g;
+}
+
+const obstacles = [];
+
+// ---------- жук ----------
+const shellMat = ps1(new THREE.MeshPhongMaterial({
+  color: 0x67313c, flatShading: true, shininess: 80, specular: 0xcc6666
+}));
+const limbMat = ps1(new THREE.MeshPhongMaterial({
+  color: 0x2a161b, flatShading: true, shininess: 12
+}));
+const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2a12 });
+
+const beetle = new THREE.Group();
+scene.add(beetle);
+
+const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 7, 5), shellMat);
+body.scale.set(1, 0.6, 1.35);
+body.position.y = 0.48;
+beetle.add(body);
+
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 4), limbMat);
+head.scale.set(1, 0.85, 0.95);
+head.position.set(0, 0.5, -0.66);
+beetle.add(head);
+
+const eyeGeo = new THREE.SphereGeometry(0.06, 5, 4);
+const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+eyeL.position.set(-0.14, 0.58, -0.84);
+const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+eyeR.position.set(0.14, 0.58, -0.84);
+beetle.add(eyeL, eyeR);
+
+const antGeo = new THREE.CylinderGeometry(0.02, 0.005, 0.8, 3);
+antGeo.translate(0, 0.4, 0);
+for (const s of [-1, 1]) {
+  const ant = new THREE.Mesh(antGeo, limbMat);
+  ant.position.set(s * 0.13, 0.62, -0.82);
+  ant.rotation.set(-0.5, 0, s * 0.55);
+  beetle.add(ant);
+}
+
+const seam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 1.1), limbMat);
+seam.position.set(0, 0.79, 0.05);
+beetle.add(seam);
+
+const legGeo = new THREE.BoxGeometry(0.07, 0.56, 0.07);
+legGeo.translate(0, -0.28, 0);
+const footGeo = new THREE.BoxGeometry(0.12, 0.06, 0.2);
+
+const legs = [];
+for (const side of [-1, 1]) {
+  for (let i = 0; i < 3; i++) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.4, 0.4, -0.45 + i * 0.45);
+    const leg = new THREE.Mesh(legGeo, limbMat);
+    leg.rotation.z = side * 0.45;
+    pivot.add(leg);
+    const foot = new THREE.Mesh(footGeo, limbMat);
+    foot.position.set(side * 0.26, -0.38, 0);
+    pivot.add(foot);
+    beetle.add(pivot);
+    legs.push({ pivot, side, i });
+  }
+}
+
+const shadow = new THREE.Mesh(
+  new THREE.CircleGeometry(0.75, 12),
+  new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false
+  })
+);
+shadow.rotation.x = -Math.PI / 2;
+shadow.position.y = 0.02;
+scene.add(shadow);
+
+// ---------- состояние ----------
+const state = {
+  lane: 0,
+  x: 0,
+  y: 0,
+  vy: 0,
+  speed: 13,
+  distance: 0,
+  nextSpawn: 28,
+  nextProp: 0,
+  dead: false
+};
+let time = 0;
+let deathTimer = 0;
+let deathId = 0;
+
+const scoreEl = document.getElementById('score');
+const overlay = document.getElementById('overlay');
+const finalScore = document.getElementById('finalScore');
+const flash = document.getElementById('flash');
+
+// ---------- ввод ----------
+function moveLane(d) {
+  state.lane = Math.max(-1, Math.min(1, state.lane + d));
+}
+
+function jump() {
+  if (!state.dead && state.y <= 0.001) state.vy = JUMP_V;
+}
+
+function restart() {
+  for (const o of obstacles) scene.remove(o);
+  obstacles.length = 0;
+  state.lane = 0;
+  state.x = 0;
+  state.y = 0;
+  state.vy = 0;
+  state.speed = 13;
+  state.distance = 0;
+  state.nextSpawn = 28;
+  state.nextProp = 0;
+  state.dead = false;
+  deathTimer = 0;
+  overlay.classList.add('hidden');
+}
+
+function die() {
+  if (state.dead) return;
+  state.dead = true;
+  deathTimer = 0;
+  deathId++;
+  const id = deathId;
+
+  finalScore.textContent = Math.floor(state.distance);
+
+  flash.style.transition = 'none';
+  flash.style.opacity = '0.85';
+  requestAnimationFrame(() => {
+    flash.style.transition = 'opacity 0.45s';
+    flash.style.opacity = '0';
+  });
+
+  setTimeout(() => {
+    if (id === deathId && state.dead) overlay.classList.remove('hidden');
+  }, 420);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space',
+       'KeyA', 'KeyD', 'KeyW'].includes(e.code)) e.preventDefault();
+
+  if (state.dead) {
+    if (e.code === 'Space' || e.code === 'KeyR' || e.code === 'Enter') restart();
+    return;
+  }
+  if (e.repeat) return;
+
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') moveLane(-1);
+  else if (e.code === 'KeyD' || e.code === 'ArrowRight') moveLane(1);
+  else if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') jump();
+});
+
+// кнопки для тача
+function hookButton(el, fn) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.classList.add('active');
+    if (state.dead) { restart(); return; }
+    fn();
+  });
+  const off = () => el.classList.remove('active');
+  el.addEventListener('pointerup', off);
+  el.addEventListener('pointercancel', off);
+  el.addEventListener('pointerleave', off);
+}
+hookButton(document.getElementById('btnLeft'), () => moveLane(-1));
+hookButton(document.getElementById('btnRight'), () => moveLane(1));
+hookButton(document.getElementById('btnJump'), () => jump());
+
+// свайпы по полю
+let touch = null;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  touch = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!touch) return;
+  const dx = e.clientX - touch.x;
+  const dy = e.clientY - touch.y;
+  const dist = Math.hypot(dx, dy);
+  touch = null;
+  if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy)) {
+    moveLane(dx > 0 ? 1 : -1);
+  } else if (dy < -24 || dist < 16) {
+    jump();
+  }
+});
+renderer.domElement.addEventListener('pointercancel', () => { touch = null; });
+
+// тап после смерти — заново
+window.addEventListener('pointerdown', () => {
+  if (state.dead) restart();
+});
+
+// ---------- спавн рядов ----------
+function spawnRow() {
+  const free = (Math.random() * 3) | 0;
+  let lanes = [0, 1, 2].filter((l) => l !== free);
+  const doubleChance = Math.min(0.45, state.distance * 0.00018);
+  if (Math.random() > doubleChance) {
+    lanes = [lanes[(Math.random() * lanes.length) | 0]];
+  }
+  for (const lane of lanes) {
+    const ob = Math.random() < 0.5 ? makeSpikes() : makeWall();
+    ob.position.set((lane - 1) * LANE_W, 0, -85 + Math.random() * 4);
+    scene.add(ob);
+    obstacles.push(ob);
+  }
+}
+
+// ---------- обновление ----------
+function update(dt) {
+  time += dt;
+
+  if (!state.dead) {
+    state.speed = Math.min(MAX_SPEED, 13 + state.distance * 0.012);
+    state.distance += state.speed * dt;
+
+    const targetX = state.lane * LANE_W;
+    state.x += (targetX - state.x) * Math.min(1, dt * 12);
+
+    if (state.y > 0 || state.vy > 0) {
+      state.vy -= GRAVITY * dt;
+      state.y += state.vy * dt;
+      if (state.y <= 0) { state.y = 0; state.vy = 0; }
+    }
+
+    groundTex.offset.y += (state.speed * dt) / 4;
+
+    if (state.distance >= state.nextSpawn) {
+      spawnRow();
+      state.nextSpawn = state.distance + state.speed * (0.62 + Math.random() * 0.85);
+    }
+    if (state.distance >= state.nextProp) {
+      spawnProp();
+      state.nextProp = state.distance + 5;
+    }
+  }
+
+  const scroll = state.dead ? 0 : state.speed;
+
+  for (let i = props.length - 1; i >= 0; i--) {
+    const p = props[i];
+    p.position.z += scroll * dt;
+    if (p.position.z > 14) {
+      scene.remove(p);
+      props.splice(i, 1);
+    }
+  }
+
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const ob = obstacles[i];
+    ob.position.z += scroll * dt;
+    if (ob.position.z > 9) {
+      scene.remove(ob);
+      obstacles.splice(i, 1);
+      continue;
+    }
+    if (!state.dead) {
+      const dx = Math.abs(ob.position.x - state.x);
+      if (dx < 1.05 && Math.abs(ob.position.z) < 1.15) {
+        if (ob.userData.type === 'wall' || state.y < 0.85) die();
+      }
+    }
+  }
+
+  // поза жука
+  const grounded = state.y <= 0.001;
+  const run = state.dead ? 0 : 1;
+  const bob = grounded && !state.dead ? Math.abs(Math.sin(time * 16)) * 0.05 : 0;
+  beetle.position.set(state.x, state.y + bob, 0);
+  beetle.rotation.z = (state.lane * LANE_W - state.x) * -0.06;
+
+  const phase = time * 20;
+  for (const l of legs) {
+    const ph = (l.i % 2 ? Math.PI : 0) + (l.side > 0 ? Math.PI : 0);
+    l.pivot.rotation.x = Math.sin(phase + ph) * 0.8 * run;
+  }
+
+  // тень
+  shadow.position.x = state.x;
+  const k = Math.max(0.35, 1 - state.y * 0.35);
+  shadow.scale.setScalar(k);
+  shadow.material.opacity = 0.5 * k;
+
+  // камера
+  let shx = Math.sin(time * 43) * 0.008;
+  let shy = Math.sin(time * 57) * 0.006;
+  if (state.dead) {
+    deathTimer += dt;
+    const d = Math.min(1, deathTimer * 4);
+    shx += Math.sin(time * 90) * 0.07 * d;
+    shy += Math.cos(time * 77) * 0.05 * d;
+  }
+  camera.position.set(
+    state.x * 0.45 + shx,
+    3 + state.y * 0.2 + shy,
+    6.2 + (state.dead ? Math.min(1.5, deathTimer * 4) : 0)
+  );
+  camera.lookAt(state.x * 0.55, 1 + state.y * 0.28, -9);
+
+  scoreEl.textContent = Math.floor(state.distance) + ' М';
+}
+
+// ---------- цикл ----------
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  let dt = clock.getDelta();
+  if (dt > 0.05) dt = 0.05;
+  update(dt);
+  renderer.render(scene, camera);
+}
+loop();
+</script>
+</body>
+</html>
